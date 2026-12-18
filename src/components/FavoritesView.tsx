@@ -1,30 +1,33 @@
 import { apiFetch } from '../api';
 import React, { useState, useEffect } from 'react';
-import { Heart, Download, Trash2, Sparkles, ExternalLink } from 'lucide-react';
+import { Heart, Trash2, Sparkles, Play } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Generation } from '../types';
+import { Episode } from '../types';
+import { CHARACTERS, characterKey, Character } from '../lib/characters';
 
 interface FavoritesViewProps {
   notify: (type: 'success' | 'error' | 'info', message: string, title?: string) => void;
-  onOpenCreateWithPrompt?: (prompt: string) => void;
 }
 
-export const FavoritesView: React.FC<FavoritesViewProps> = ({ notify, onOpenCreateWithPrompt }) => {
+export const FavoritesView: React.FC<FavoritesViewProps> = ({ notify }) => {
   const { user } = useAuth();
-  const [favorites, setFavorites] = useState<Generation[]>([]);
+  const [episodes, setEpisodes] = useState<Episode[]>([]);
+  const [followedChars, setFollowedChars] = useState<Character[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchFavorites = async () => {
     if (!user) return;
     try {
       setLoading(true);
-      const res = await apiFetch('/api/favorites', {
-        headers: {}
-      });
-      const data = await res.json();
-      if (data.favorites) {
-        setFavorites(data.favorites);
-      }
+      const [epRes, folRes] = await Promise.all([
+        apiFetch('/api/episode-favorites', { headers: {} }),
+        apiFetch('/api/follows', { headers: {} })
+      ]);
+      const epData = await epRes.json();
+      const folData = await folRes.json();
+      if (epData.episodes) setEpisodes(epData.episodes);
+      const followedIds = new Set((folData.follows || []).map((f: { characterId: string }) => f.characterId));
+      setFollowedChars(CHARACTERS.filter(c => followedIds.has(characterKey(c))));
     } catch (e) {
       notify('error', 'Failed to load favorites');
     } finally {
@@ -36,18 +39,16 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({ notify, onOpenCrea
     fetchFavorites();
   }, [user]);
 
-  const handleRemoveFavorite = async (generationId: string) => {
+  const handleRemoveEpisodeFavorite = async (episodeId: string) => {
     if (!user) return;
     try {
-      const res = await apiFetch('/api/favorites', {
+      const res = await apiFetch('/api/episode-favorites', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ generationId })
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ episodeId })
       });
       if (res.ok) {
-        setFavorites(prev => prev.filter(f => f.generationId !== generationId));
+        setEpisodes(prev => prev.filter(e => e.episodeId !== episodeId));
         notify('success', 'Removed from favorites');
       }
     } catch (e) {
@@ -55,17 +56,30 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({ notify, onOpenCrea
     }
   };
 
+  const handleUnfollow = async (key: string) => {
+    if (!user) return;
+    try {
+      const res = await apiFetch(`/api/follows/${encodeURIComponent(key)}`, { method: 'POST' });
+      if (res.ok) {
+        setFollowedChars(prev => prev.filter(c => characterKey(c) !== key));
+        notify('success', 'Unfollowed character');
+      }
+    } catch (e) {
+      notify('error', 'Failed to unfollow');
+    }
+  };
+
   return (
-    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
+    <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-8">
       <div className="border-b border-[#1C202C] pb-5">
         <div className="flex items-center gap-2">
           <Heart className="w-6 h-6 text-rose-400 fill-rose-400" />
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-display">
-            Favorited Artworks
+            Favorites
           </h1>
         </div>
         <p className="text-xs sm:text-sm text-gray-400 mt-1">
-          Your curated private showcase of favorite generations ({favorites.length} saved)
+          Characters you follow and episodes you saved
         </p>
       </div>
 
@@ -74,50 +88,83 @@ export const FavoritesView: React.FC<FavoritesViewProps> = ({ notify, onOpenCrea
           <Sparkles className="w-8 h-8 text-purple-400 animate-spin mx-auto" />
           <div className="text-sm">Loading favorites...</div>
         </div>
-      ) : favorites.length === 0 ? (
-        <div className="py-20 text-center rounded-2xl bg-[#0D0F16] border border-[#181C26] p-8 space-y-3">
-          <Heart className="w-10 h-10 text-gray-600 mx-auto" />
-          <div className="text-base font-semibold text-gray-300">No Favorites Saved Yet</div>
-          <p className="text-xs text-gray-500 max-w-sm mx-auto">
-            Click the heart icon on any generated artwork to store it in your personal collection.
-          </p>
-        </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {favorites.map(gen => (
-            <div
-              key={gen.generationId}
-              className="group rounded-2xl overflow-hidden bg-[#10131C] border border-[#1F2536] hover:border-purple-500/50 transition-all flex flex-col justify-between"
-            >
-              <div className="relative aspect-square overflow-hidden bg-black">
-                <img src={gen.imageUrl} alt={gen.prompt} className="w-full h-full object-cover" />
-                <div className="absolute top-2 right-2 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button
-                    onClick={() => handleRemoveFavorite(gen.generationId)}
-                    className="p-1.5 rounded-lg bg-black/60 hover:bg-rose-600 text-white backdrop-blur"
-                    title="Remove favorite"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+        <>
+          {/* Followed characters */}
+          <div>
+            <h2 className="text-lg font-bold text-white font-display mb-4">
+              Characters You Follow ({followedChars.length})
+            </h2>
+            {followedChars.length === 0 ? (
+              <div className="py-10 text-center rounded-2xl bg-[#0D0F16] border border-[#181C26] p-6 space-y-2">
+                <Heart className="w-8 h-8 text-gray-600 mx-auto" />
+                <div className="text-sm font-semibold text-gray-300">Not following anyone yet</div>
+                <p className="text-xs text-gray-500 max-w-sm mx-auto">
+                  Follow a character from Discover or the Episodes feed to keep up with their story.
+                </p>
               </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                {followedChars.map(c => (
+                  <div key={characterKey(c)} className="relative rounded-2xl overflow-hidden bg-[#10131C] border border-[#1F2435] group">
+                    <div className="relative aspect-[3/4] overflow-hidden">
+                      <img src={c.file} alt={c.name} className="w-full h-full object-cover" />
+                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-3 pt-8">
+                        <div className="text-sm font-bold text-white">{c.name}</div>
+                        <div className="text-[11px] text-gray-300">{c.region}</div>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => handleUnfollow(characterKey(c))}
+                      className="w-full py-2 text-[11px] font-bold text-rose-300 hover:bg-rose-600/10 transition-colors"
+                    >
+                      Unfollow
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
-              <div className="p-3 text-left space-y-2">
-                <p className="text-xs text-gray-300 line-clamp-2 leading-relaxed">{gen.prompt}</p>
-                <div className="flex items-center justify-between pt-1 border-t border-white/5 text-[11px] text-gray-500">
-                  <span className="font-mono text-purple-400">{gen.resolution}</span>
-                  <a
-                    href={gen.imageUrl}
-                    download={`kanthi_${gen.generationId}.jpg`}
-                    className="hover:text-white flex items-center gap-1"
-                  >
-                    <Download className="w-3 h-3" /> Download
-                  </a>
-                </div>
+          {/* Favorited episodes */}
+          <div>
+            <h2 className="text-lg font-bold text-white font-display mb-4">
+              Saved Episodes ({episodes.length})
+            </h2>
+            {episodes.length === 0 ? (
+              <div className="py-10 text-center rounded-2xl bg-[#0D0F16] border border-[#181C26] p-6 space-y-2">
+                <Play className="w-8 h-8 text-gray-600 mx-auto" />
+                <div className="text-sm font-semibold text-gray-300">No saved episodes yet</div>
+                <p className="text-xs text-gray-500 max-w-sm mx-auto">
+                  Save episodes you love from the Episodes feed to find them here.
+                </p>
               </div>
-            </div>
-          ))}
-        </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {episodes.map(ep => (
+                  <div key={ep.episodeId} className="rounded-2xl overflow-hidden bg-[#10131C] border border-[#1F2536] flex gap-3 p-3">
+                    <img src={ep.characterFile} alt={ep.characterName} className="w-16 h-20 rounded-xl object-cover shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-white truncate">{ep.title}</div>
+                      <div className="text-[11px] text-purple-300">{ep.characterName} · Episode {ep.episodeOrder}</div>
+                      <p className="text-xs text-gray-400 line-clamp-2 mt-1">{ep.script}</p>
+                      {ep.voiceUrl && (
+                        <audio controls src={ep.voiceUrl} className="w-full mt-2 h-7" />
+                      )}
+                    </div>
+                    <button
+                      onClick={() => handleRemoveEpisodeFavorite(ep.episodeId)}
+                      className="self-start p-1.5 rounded-lg bg-black/40 hover:bg-rose-600 text-white"
+                      title="Remove from favorites"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

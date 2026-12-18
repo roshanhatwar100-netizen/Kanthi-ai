@@ -10,6 +10,21 @@ interface NavbarProps {
   isLanding?: boolean;
 }
 
+const TAB_LABELS: Record<TabType, string> = {
+  dashboard: 'Discover',
+  influencer: 'Create Episode',
+  explore: 'Episodes',
+  projects: 'Series',
+  history: 'My Episodes',
+  favorites: 'Favorites',
+  settings: 'Settings',
+  admin: 'Control Center',
+};
+
+function tabLabel(tab: TabType): string {
+  return TAB_LABELS[tab] || tab;
+}
+
 export const Navbar: React.FC<NavbarProps> = ({
   currentTab,
   onSelectTab,
@@ -23,7 +38,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Mobile brand & desktop title */}
       <div className="flex items-center gap-3">
         <div
-          onClick={() => onSelectTab(isLanding ? 'dashboard' : 'create')}
+          onClick={() => onSelectTab('dashboard')}
           className="flex items-center gap-2.5 cursor-pointer md:hidden"
         >
           <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-purple-600 to-cyan-400 p-[1px]">
@@ -39,10 +54,10 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Desktop breadcrumb or contextual indicator */}
         <div className="hidden md:flex items-center gap-2 text-sm text-gray-400">
           <span className="text-gray-300 font-medium capitalize">
-            {currentTab === 'create' ? 'AI Image Studio' : currentTab}
+            {tabLabel(currentTab)}
           </span>
           <span className="text-gray-600">/</span>
-          <span className="text-xs text-purple-400/80 font-mono">Gemini 3.1 & Imagen 3 Engine</span>
+          <span className="text-xs text-purple-400/80 font-mono">Living Influencers · Free</span>
         </div>
       </div>
 

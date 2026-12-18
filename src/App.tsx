@@ -5,9 +5,6 @@ import { Navbar } from './components/Navbar';
 import { MobileNav } from './components/MobileNav';
 import { LandingPage } from './components/LandingPage';
 import { Dashboard } from './components/Dashboard';
-import { ImageGenerator } from './components/ImageGenerator';
-import { VideoGenerator } from './components/VideoGenerator';
-import { AudioGenerator } from './components/AudioGenerator';
 import { InfluencerStudio } from './components/InfluencerStudio';
 import { ExploreView } from './components/ExploreView';
 import { HistoryView } from './components/HistoryView';
@@ -26,11 +23,6 @@ export default function App() {
   // Modals
   const [authOpen, setAuthOpen] = useState(false);
 
-  // Preset transfer into ImageGenerator
-  const [presetPrompt, setPresetPrompt] = useState<string>('');
-  const [presetStyle, setPresetStyle] = useState<string>('');
-  const [presetAspectRatio, setPresetAspectRatio] = useState<string>('1:1');
-
   // Toasts
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
@@ -46,21 +38,6 @@ export default function App() {
 
   const handleDismissToast = (id: string) => {
     setToasts(prev => prev.filter(t => t.id !== id));
-  };
-
-  const handleOpenCreateWithPreset = (preset: { prompt: string; style: string; aspectRatio: string }) => {
-    setPresetPrompt(preset.prompt);
-    setPresetStyle(preset.style);
-    setPresetAspectRatio(preset.aspectRatio);
-    setCurrentTab('create');
-    setIsLandingMode(false);
-  };
-
-  const handleRemixExplorePrompt = (promptText: string) => {
-    setPresetPrompt(promptText);
-    setCurrentTab('create');
-    setIsLandingMode(false);
-    notify('info', 'Loaded community prompt into Studio workspace.', 'Remix Ready');
   };
 
   if (loading) {
@@ -85,7 +62,7 @@ export default function App() {
         <LandingPage
           onStartCreating={() => {
             setIsLandingMode(false);
-            setCurrentTab('create');
+            setCurrentTab('influencer');
           }}
           onExplore={() => {
             setIsLandingMode(false);
@@ -123,55 +100,25 @@ export default function App() {
           {currentTab === 'dashboard' && (
             <Dashboard
               onSelectTab={setCurrentTab}
-              onOpenCreateWithPreset={handleOpenCreateWithPreset}
-            />
-          )}
-
-          {currentTab === 'create' && (
-            <ImageGenerator
-              initialPrompt={presetPrompt}
-              initialStyle={presetStyle}
-              initialAspectRatio={presetAspectRatio}
-              onOpenAuth={() => setAuthOpen(true)}
-              notify={notify}
-            />
-          )}
-
-          {currentTab === 'video' && (
-            <VideoGenerator
-              initialPrompt={presetPrompt}
-              onOpenAuth={() => setAuthOpen(true)}
-              notify={notify}
-            />
-          )}
-
-          {currentTab === 'audio' && (
-            <AudioGenerator
-              onOpenAuth={() => setAuthOpen(true)}
-              notify={notify}
             />
           )}
 
           {currentTab === 'influencer' && (
             <InfluencerStudio
               notify={notify}
+              onViewEpisodes={() => setCurrentTab('history')}
             />
           )}
 
           {currentTab === 'explore' && (
             <ExploreView
               notify={notify}
-              onRemixPrompt={handleRemixExplorePrompt}
             />
           )}
 
           {currentTab === 'history' && (
             <HistoryView
               notify={notify}
-              onSelectPrompt={p => {
-                setPresetPrompt(p);
-                setCurrentTab('create');
-              }}
             />
           )}
 

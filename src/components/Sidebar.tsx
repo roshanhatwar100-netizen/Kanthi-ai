@@ -1,8 +1,5 @@
 import React from 'react';
 import {
-  Wand2,
-  Video,
-  Mic,
   Compass,
   FolderKanban,
   History,
@@ -11,15 +8,12 @@ import {
   ShieldCheck,
   Sparkles,
   LogOut,
-  Layers
+  Clapperboard
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export type TabType =
   | 'dashboard'
-  | 'create'
-  | 'video'
-  | 'audio'
   | 'influencer'
   | 'explore'
   | 'projects'
@@ -38,14 +32,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
   const isAdmin = user?.role === 'admin';
 
   const navItems = [
-    { id: 'dashboard' as TabType, label: 'Dashboard', icon: Layers },
-    { id: 'create' as TabType, label: 'Image Studio', icon: Wand2 },
-    { id: 'video' as TabType, label: 'Video Studio', icon: Video, highlight: true },
-    { id: 'audio' as TabType, label: 'Audio & Music', icon: Mic, highlight: true },
-    { id: 'influencer' as TabType, label: 'AI Influencer', icon: Sparkles, highlight: true },
-    { id: 'explore' as TabType, label: 'Explore', icon: Compass },
-    { id: 'projects' as TabType, label: 'Projects', icon: FolderKanban },
-    { id: 'history' as TabType, label: 'History', icon: History },
+    { id: 'dashboard' as TabType, label: 'Discover', icon: Compass },
+    { id: 'influencer' as TabType, label: 'Create Episode', icon: Sparkles, highlight: true },
+    { id: 'explore' as TabType, label: 'Episodes', icon: Clapperboard },
+    { id: 'projects' as TabType, label: 'Series', icon: FolderKanban },
+    { id: 'history' as TabType, label: 'My Episodes', icon: History },
     { id: 'favorites' as TabType, label: 'Favorites', icon: Heart },
     { id: 'settings' as TabType, label: 'Settings', icon: Settings },
   ];
@@ -75,7 +66,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
                 AI
               </span>
             </div>
-            <div className="text-[10px] text-gray-400 tracking-tight">Turn imagination into creation</div>
+            <div className="text-[10px] text-gray-400 tracking-tight">Meet living influencers</div>
           </div>
         </div>
       </div>
@@ -83,7 +74,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab }) => 
       {/* Main Navigation Links */}
       <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
         <div className="px-3 py-1.5 text-[11px] font-semibold tracking-wider uppercase text-gray-400">
-          Creative Suites
+          Living Influencers
         </div>
 
         {navItems.map(item => {

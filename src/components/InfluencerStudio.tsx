@@ -4,69 +4,16 @@ import {
   Loader2, Download, RefreshCw, ChevronRight, Film
 } from 'lucide-react';
 import { apiFetch } from '../api';
-import { drawFrame, type MotionPreset } from './ImageAnimator';
+import { useAuth } from '../context/AuthContext';
+import { CHARACTERS, characterKey, type Character } from '../lib/characters';
+import { drawFrame, type MotionPreset } from '../lib/animator';
 
 interface InfluencerStudioProps {
   notify: (type: 'success' | 'error' | 'info', message: string, title?: string) => void;
+  onViewEpisodes?: () => void;
 }
 
-interface Character {
-  id: string;
-  name: string;
-  region: string;
-  gender: 'girls' | 'boys';
-  file: string;
-}
 
-const CHARACTERS: Character[] = [
-  // Girls (preset looks — cards show the cool name, region stays for prompt context only)
-  { id: 'indian', name: 'Aanya', region: 'India', gender: 'girls', file: '/characters/girls/indian.jpg' },
-  { id: 'chinese', name: 'Lina', region: 'China', gender: 'girls', file: '/characters/girls/chinese.jpg' },
-  { id: 'japanese', name: 'Sakura', region: 'Japan', gender: 'girls', file: '/characters/girls/japanese.jpg' },
-  { id: 'american', name: 'Aria', region: 'USA', gender: 'girls', file: '/characters/girls/american.jpg' },
-  { id: 'french', name: 'Camille', region: 'France', gender: 'girls', file: '/characters/girls/french.jpg' },
-  { id: 'german', name: 'Lena', region: 'Germany', gender: 'girls', file: '/characters/girls/german.jpg' },
-  { id: 'british', name: 'Amelia', region: 'UK', gender: 'girls', file: '/characters/girls/british.jpg' },
-  { id: 'spanish', name: 'Valentina', region: 'Spain', gender: 'girls', file: '/characters/girls/spanish.jpg' },
-  { id: 'turkish', name: 'Selin', region: 'Turkey', gender: 'girls', file: '/characters/girls/turkish.jpg' },
-  { id: 'egyptian', name: 'Nour', region: 'Egypt', gender: 'girls', file: '/characters/girls/egyptian.jpg' },
-  { id: 'greek', name: 'Daphne', region: 'Greece', gender: 'girls', file: '/characters/girls/greek.jpg' },
-  { id: 'mexican', name: 'Camila', region: 'Mexico', gender: 'girls', file: '/characters/girls/mexican.jpg' },
-  { id: 'russian', name: 'Anastasia', region: 'Russia', gender: 'girls', file: '/characters/girls/russian.jpg' },
-  { id: 'middleeastern', name: 'Yasmin', region: 'Middle East', gender: 'girls', file: '/characters/girls/middleeastern.jpg' },
-  { id: 'african', name: 'Amara', region: 'Africa', gender: 'girls', file: '/characters/girls/african.jpg' },
-  { id: 'asian', name: 'Hana', region: 'East Asia', gender: 'girls', file: '/characters/girls/asian.jpg' },
-  { id: 'scandinavian', name: 'Freya', region: 'Scandinavia', gender: 'girls', file: '/characters/girls/scandinavian.jpg' },
-  { id: 'latina', name: 'Isabella', region: 'Latin America', gender: 'girls', file: '/characters/girls/latina.jpg' },
-  // Boys (preset looks)
-  { id: 'indian', name: 'Arjun', region: 'India', gender: 'boys', file: '/characters/boys/indian.jpg' },
-  { id: 'european', name: 'Luca', region: 'Italy', gender: 'boys', file: '/characters/boys/european.jpg' },
-  { id: 'latin', name: 'Rafael', region: 'Brazil', gender: 'boys', file: '/characters/boys/latin.jpg' },
-  { id: 'african', name: 'Chidi', region: 'Nigeria', gender: 'boys', file: '/characters/boys/african.jpg' },
-  { id: 'asian', name: 'Junho', region: 'South Korea', gender: 'boys', file: '/characters/boys/asian.jpg' },
-  { id: 'middleeastern', name: 'Khalid', region: 'UAE', gender: 'boys', file: '/characters/boys/middleeastern.jpg' },
-  { id: 'chinese', name: 'Wei', region: 'China', gender: 'boys', file: '/characters/boys/chinese.jpg' },
-  { id: 'japanese', name: 'Kenji', region: 'Japan', gender: 'boys', file: '/characters/boys/japanese.jpg' },
-  { id: 'american', name: 'Ethan', region: 'USA', gender: 'boys', file: '/characters/boys/american.jpg' },
-  { id: 'russian', name: 'Dmitri', region: 'Russia', gender: 'boys', file: '/characters/boys/russian.jpg' },
-  // Daily forge characters (girls) — portraits from the daily AI forge
-  { id: 'veera', name: 'Veera', region: 'India', gender: 'girls', file: '/characters/trained/veera.jpg' },
-  { id: 'yuki', name: 'Yuki', region: 'Japan', gender: 'girls', file: '/characters/trained/yuki.jpg' },
-  { id: 'elena', name: 'Elena', region: 'Europe', gender: 'girls', file: '/characters/daily/elena.jpg' },
-  { id: 'anaya', name: 'Anaya', region: 'India', gender: 'girls', file: '/characters/daily/anaya.jpg' },
-  { id: 'mina', name: 'Mina', region: 'South Korea', gender: 'girls', file: '/characters/daily/mina.jpg' },
-  { id: 'sofia', name: 'Sofia', region: 'Europe', gender: 'girls', file: '/characters/trained/sofia.jpg' },
-  { id: 'zara', name: 'Zara', region: 'Brazil', gender: 'girls', file: '/characters/daily/zara.jpg' },
-  { id: 'ava', name: 'Ava', region: 'USA', gender: 'girls', file: '/characters/daily/ava.jpg' },
-  { id: 'nia', name: 'Nia', region: 'East Africa', gender: 'girls', file: '/characters/daily/nia.jpg' },
-  { id: 'layla', name: 'Layla', region: 'Middle East', gender: 'girls', file: '/characters/daily/layla.jpg' },
-  { id: 'mali', name: 'Mali', region: 'Thailand', gender: 'girls', file: '/characters/daily/mali.jpg' },
-  { id: 'elin', name: 'Elin', region: 'Sweden', gender: 'girls', file: '/characters/daily/elin.jpg' },
-  // Daily forge characters (boys)
-  { id: 'kofi', name: 'Kofi', region: 'Africa', gender: 'boys', file: '/characters/daily/kofi.jpg' },
-  { id: 'omar', name: 'Omar', region: 'Middle East', gender: 'boys', file: '/characters/daily/omar.jpg' },
-  { id: 'diego', name: 'Diego', region: 'Latin America', gender: 'boys', file: '/characters/daily/diego.jpg' },
-];
 
 const NICHES = [
   'Lifestyle & Fashion',
@@ -146,7 +93,8 @@ const SCRIPT_TEMPLATES = [
 
 type Step = 'character' | 'niche' | 'script' | 'voice' | 'video';
 
-export function InfluencerStudio({ notify }: InfluencerStudioProps) {
+export function InfluencerStudio({ notify, onViewEpisodes }: InfluencerStudioProps) {
+  const { user } = useAuth();
   const [step, setStep] = useState<Step>('character');
   const [gender, setGender] = useState<'girls' | 'boys'>('girls');
   const [selectedChar, setSelectedChar] = useState<Character | null>(null);
@@ -157,6 +105,7 @@ export function InfluencerStudio({ notify }: InfluencerStudioProps) {
   const [script, setScript] = useState('');
   const [generating, setGenerating] = useState(false);
   const [voiceUrl, setVoiceUrl] = useState<string | null>(null);
+  const [voiceGenerationId, setVoiceGenerationId] = useState<string | null>(null);
   const [generatingVoice, setGeneratingVoice] = useState(false);
   const [videoPrompts, setVideoPrompts] = useState<string[]>([]);
   const [studioVideoUrl, setStudioVideoUrl] = useState<string | null>(null);
@@ -168,6 +117,12 @@ export function InfluencerStudio({ notify }: InfluencerStudioProps) {
   const [selectedAction, setSelectedAction] = useState(ACTIONS[0]);
   const [selectedExpression, setSelectedExpression] = useState(EXPRESSIONS[0]);
   const [videoStyle, setVideoStyle] = useState(VIDEO_STYLES[0].id);
+
+  // Episode persistence — saving publishes the episode to the feed / My Episodes.
+  const [episodeTitle, setEpisodeTitle] = useState('');
+  const [savingEpisode, setSavingEpisode] = useState(false);
+  const [savedEpisodeId, setSavedEpisodeId] = useState<string | null>(null);
+  const [savedEpisodeStatus, setSavedEpisodeStatus] = useState<'draft' | 'published' | null>(null);
 
   const filtered = CHARACTERS.filter(c => c.gender === gender);
 
@@ -306,16 +261,75 @@ export function InfluencerStudio({ notify }: InfluencerStudioProps) {
         body: JSON.stringify({ prompt: script.slice(0, 500), type: 'speech', voice: 'studio_female' }),
       });
       const data = await res.json();
-      if (data.audioUrl || data.url) {
-        setVoiceUrl(data.audioUrl || data.url);
+      // Server returns { success, generation: { mediaUrl, generationId } }.
+      const mediaUrl = data.generation?.mediaUrl;
+      if (mediaUrl) {
+        setVoiceUrl(mediaUrl);
+        setVoiceGenerationId(data.generation?.generationId || null);
         notify('success', 'Voiceover taiyaar!');
       } else {
-        notify('error', 'Voice generate nahi hui');
+        notify('error', 'Voice generate nahi hui: ' + (data.error || 'server se khaali jawab aaya'));
       }
     } catch (e: any) {
       notify('error', 'Voice error: ' + (e.message || 'error'));
     } finally {
       setGeneratingVoice(false);
+    }
+  };
+
+  // Save this episode (draft or published) — persists script, voice and video
+  // prompts to the server instead of living only in component state.
+  const saveEpisode = async (status: 'draft' | 'published') => {
+    if (!selectedChar || !script.trim()) {
+      notify('error', 'Pehle character aur script taiyaar karo!');
+      return;
+    }
+    if (!user) {
+      notify('info', 'Episode save karne ke liye login karo.');
+      return;
+    }
+    const title = episodeTitle.trim() || `${influencerName || selectedChar.name} — ${topic || niche}`;
+    setSavingEpisode(true);
+    try {
+      const motionMap: Record<string, string> = {
+        talking: 'zoom-in', walking: 'pan-right', product: 'zoom-out', gym: 'pan-left',
+      };
+      const res = await apiFetch('/api/episodes', {
+        method: 'POST',
+        body: JSON.stringify({
+          characterId: characterKey(selectedChar),
+          characterName: influencerName || selectedChar.name,
+          characterFile: selectedChar.file,
+          title,
+          script: script.trim(),
+          niche,
+          topic,
+          language,
+          voiceGenerationId: voiceGenerationId || undefined,
+          voiceUrl: voiceUrl || undefined,
+          videoPrompts,
+          videoStyle,
+          motion: motionMap[videoStyle] || 'zoom-in',
+          status,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.episode) {
+        notify('error', 'Episode save nahi hua: ' + (data.error || 'server error'));
+        return;
+      }
+      setSavedEpisodeId(data.episode.episodeId);
+      setSavedEpisodeStatus(status);
+      notify(
+        'success',
+        status === 'published'
+          ? 'Episode publish ho gaya — Episodes feed me dikhega!'
+          : 'Episode draft save ho gaya — My Episodes me milega.'
+      );
+    } catch (e: any) {
+      notify('error', 'Episode save nahi hua: ' + (e.message || 'error'));
+    } finally {
+      setSavingEpisode(false);
     }
   };
 
@@ -601,6 +615,57 @@ export function InfluencerStudio({ notify }: InfluencerStudioProps) {
                 className="px-6 py-3 bg-purple-600 text-white rounded-full font-medium flex items-center gap-2 mx-auto"
               ><Film size={16} /> Video Banao</button>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* Save / Publish this episode */}
+      {step === 'video' && selectedChar && script.trim() && (
+        <div className="max-w-lg mx-auto space-y-3 bg-purple-500/10 border border-purple-500/30 rounded-2xl p-4">
+          <h3 className="font-semibold text-center">📺 Episode Save Karo</h3>
+          <p className="text-xs text-gray-400 text-center">
+            Script, voice aur video prompts save honge — draft ke roop me ya seedha publish karke Episodes feed me.
+          </p>
+          <input
+            value={episodeTitle}
+            onChange={e => setEpisodeTitle(e.target.value)}
+            placeholder={`Episode ka title (jaise: ${influencerName || selectedChar.name} — ${topic || niche})`}
+            className="w-full px-4 py-2.5 border border-white/15 rounded-xl bg-white/5 text-gray-100 placeholder-gray-500 text-sm"
+          />
+          {savedEpisodeId ? (
+            <div className="text-center space-y-2">
+              <p className="text-sm text-emerald-300 font-medium">
+                ✅ Episode {savedEpisodeStatus === 'published' ? 'publish' : 'draft'} save ho gaya!
+              </p>
+              {onViewEpisodes && (
+                <button
+                  onClick={onViewEpisodes}
+                  className="px-6 py-2 bg-purple-600 text-white rounded-full font-medium text-sm"
+                >
+                  My Episodes Dekho
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="flex gap-2 justify-center">
+              <button
+                onClick={() => saveEpisode('draft')}
+                disabled={savingEpisode}
+                className="px-5 py-2.5 bg-white/10 border border-white/20 rounded-full font-medium text-sm disabled:opacity-40 flex items-center gap-2"
+              >
+                {savingEpisode ? <Loader2 className="animate-spin" size={16} /> : <FileText size={16} />} Draft Save Karo
+              </button>
+              <button
+                onClick={() => saveEpisode('published')}
+                disabled={savingEpisode}
+                className="px-5 py-2.5 bg-purple-600 text-white rounded-full font-medium text-sm disabled:opacity-40 flex items-center gap-2"
+              >
+                {savingEpisode ? <Loader2 className="animate-spin" size={16} /> : <Sparkles size={16} />} Publish Karo
+              </button>
+            </div>
+          )}
+          {!user && (
+            <p className="text-xs text-amber-300 text-center">Episode save karne ke liye pehle login karo.</p>
           )}
         </div>
       )}

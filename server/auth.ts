@@ -3,7 +3,6 @@ import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import type { App } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getDatabase } from 'firebase-admin/database';
-import { getStorage } from 'firebase-admin/storage';
 import { SERVER_CONFIG } from './config.js';
 
 const RTDB_URL =
@@ -40,16 +39,6 @@ export function getRtdb(): ReturnType<typeof getDatabase> | null {
   const a = getApp();
   if (!a) return null;
   return getDatabase(a);
-}
-
-export function getStorageBucket() {
-  const a = getApp();
-  if (!a) return null;
-  try {
-    return getStorage(a).bucket();
-  } catch {
-    return null;
-  }
 }
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {

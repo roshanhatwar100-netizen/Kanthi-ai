@@ -1,6 +1,6 @@
 # KANTHI AI
 
-KANTHI AI is a full-stack AI creator platform built for Google AI Studio / Cloud Run, with Gemini generation and Firebase Authentication. Generation is free — no payments or credits.
+KANTHI AI is home to **living influencers** — original AI characters with a locked face, a consistent voice, and a continuing story. Built for Google AI Studio / Cloud Run, with Gemini generation and Firebase Authentication. Everything is free — no payments, no credits, no paywall.
 
 ## Important security notes
 
@@ -61,14 +61,13 @@ The server no longer trusts a client-supplied `x-user-id` header.
 ## Current product modules
 
 - Firebase authentication
-- AI image generation
-- Prompt enhancement
-- History
-- Favorites
-- Projects
-- Explore/community
-- AI video/audio modules where their configured provider APIs are available
+- Living influencers (43 characters with locked face + voice)
+- Episode creation (Influencer Studio: character → niche → script → voice → video)
+- Episodes (draft / published, ordered per character), follows, episode favorites
+- Series (a project = one character's story arc)
+- Discover home, Episodes feed, My Episodes, Favorites
 - Admin dashboard
+- Internal engines only: Gemini text (script/prompt enhancement), Gemini TTS (voiceover), Pollinations image (episode art)
 
 ## Before launch
 
@@ -78,6 +77,5 @@ Also add:
 - object storage for generated media instead of large data URLs
 - rate limiting and abuse controls at the edge/API layer
 - background job queue for long video generations
-- real recurring subscription lifecycle/webhooks
-- privacy policy, terms, refund policy, moderation policy and applicable tax/business setup
+- privacy policy, terms, moderation policy and applicable tax/business setup
 - monitoring and backups

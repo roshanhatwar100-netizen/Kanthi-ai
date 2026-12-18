@@ -9,7 +9,6 @@ import { db } from './db.js';
 import { enhancePromptWithGemini, generateImageWithGemini } from './gemini.js';
 import { checkContentSafety } from './moderation.js';
 import { validateRealEmail } from './emailValidation.js';
-import { startVideoGeneration, getVideoOperation, extractVideoUri, downloadVideo, persistVideoToStorage, streamStoredVideo, deleteStoredVideo } from './video.js';
 import { generateAudioWithGemini } from './audio.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -52,16 +51,12 @@ app.get('/api/config', (req, res) => {
     null;
   res.json({
     appName: 'KANTHI AI',
-    tagline: 'Turn imagination into creation.',
+    tagline: 'Meet living influencers. Follow their story.',
     hasGeminiKey: SERVER_CONFIG.hasGeminiKey,
     supportedModels: SERVER_CONFIG.supportedModels,
     country,
     isIndia: country === null ? true : country === 'IN',
   });
-});
-
-app.get('/api/models', (req, res) => {
-  res.json({ models: SERVER_CONFIG.supportedModels });
 });
 
 // All routes below this point require a verified Firebase ID token.
@@ -218,130 +213,6 @@ app.post('/api/generate/image', async (req, res) => {
   }
 });
 
-// --- VIDEO GENERATION (TEXT TO VIDEO) ---
-// Veo is a long-running operation. We start it here and let the client poll
-// /api/generate/video/:id so Vercel never has to hold a request open for the
-// entire render.
-
-app.post('/api/generate/video', async (req, res) => {
-  const uid = getUserId(req);
-  if (uid === 'guest') return res.status(401).json({ error: 'Please sign in to generate videos.' });
-
-  const {
-    prompt,
-    negativePrompt,
-    model = 'veo-3.1-generate-preview',
-    aspectRatio = '16:9',
-    duration = '8s',
-    motionSpeed = 'cinematic',
-    style,
-    projectId
-  } = req.body;
-
-  if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
-    return res.status(400).json({ error: 'Please enter a video prompt.' });
-  }
-  const safety = checkContentSafety(prompt, negativePrompt);
-  if (safety.status === 'blocked') return res.status(400).json({ error: `Generation blocked: ${safety.reason}`, moderation: safety });
-
-  const validDurations = ['4s', '6s', '8s'];
-  if (!validDurations.includes(duration)) return res.status(400).json({ error: 'Veo 3.1 supports 4s, 6s, or 8s generations.' });
-  if (aspectRatio !== '16:9' && aspectRatio !== '9:16') return res.status(400).json({ error: 'Veo 3.1 supports 16:9 and 9:16 video.' });
-
-  const user = await db.getUser(uid);
-
-  const generationId = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  try {
-    const operation = await startVideoGeneration({
-      prompt: prompt.trim(), negativePrompt: negativePrompt?.trim(), model,
-      aspectRatio, duration, motionSpeed, style
-    });
-
-    const genDoc = {
-      generationId, uid, prompt: prompt.trim(), negativePrompt: negativePrompt?.trim(),
-      model: operation.modelUsed, aspectRatio, resolution: 'Veo 3.1',
-      imageUrl: '', mediaType: 'video' as const, mediaUrl: undefined,
-      duration, status: 'processing' as const,
-      createdAt: new Date().toISOString(), isPublic: false, likes: 0, likedBy: [],
-      authorName: user?.displayName || 'Creator', projectId: projectId || undefined,
-      providerOperationName: operation.operationName
-    };
-    await db.saveGeneration(genDoc);
-    return res.status(202).json({ success: true, generation: genDoc });
-  } catch (err: any) {
-    return res.status(500).json({ error: `Could not start video generation: ${err.message || 'service unavailable'}.` });
-  }
-});
-
-app.get('/api/generate/video/:id', async (req, res) => {
-  const uid = getUserId(req);
-  if (uid === 'guest') return res.status(401).json({ error: 'Please sign in.' });
-  try {
-    const generation = await db.getGeneration(req.params.id);
-    if (!generation || generation.uid !== uid) return res.status(404).json({ error: 'Video generation not found.' });
-    if (generation.status === 'completed') return res.json({ success: true, status: 'completed', generation });
-    if (generation.status === 'failed') return res.json({ success: false, status: 'failed', generation });
-    if (!generation.providerOperationName) return res.status(500).json({ error: 'Video operation is missing.' });
-
-    const operation = await getVideoOperation(generation.providerOperationName);
-    if (!operation.done) return res.json({ success: true, status: 'processing', generation });
-    if (operation.error) {
-      if (generation.status === 'processing') {
-        const failed = { ...generation, status: 'failed' as const, providerOperationName: undefined };
-        await db.saveGeneration(failed);
-        return res.json({ success: false, status: 'failed', generation: failed, error: operation.error.message || 'Veo generation failed.' });
-      }
-      return res.json({ success: false, status: 'failed', generation, error: operation.error.message || 'Veo generation failed.' });
-    }
-
-    const videoUri = extractVideoUri(operation);
-    if (!videoUri) throw new Error('Veo finished but did not return a video file.');
-
-    // Google-hosted Veo files are temporary. Persist the MP4 in the user's
-    // Firebase Storage folder before marking the generation complete.
-    const stored = await persistVideoToStorage(videoUri, uid, generation.generationId);
-    const completed = {
-      ...generation,
-      status: 'completed' as const,
-      mediaUrl: stored.storageUrl,
-      storageUrl: stored.storageUrl,
-      providerVideoUri: undefined,
-      storagePath: stored.storagePath,
-      providerOperationName: undefined,
-      resolution: 'Veo 3.1'
-    };
-    await db.saveGeneration(completed);
-    return res.json({ success: true, status: 'completed', generation: completed });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message || 'Could not check video status.' });
-  }
-});
-
-app.get('/api/generate/video/file/:id', async (req, res) => {
-  const uid = getUserId(req);
-  if (uid === 'guest') return res.status(401).json({ error: 'Please sign in.' });
-  try {
-    const generation = await db.getGeneration(req.params.id);
-    if (!generation || generation.uid !== uid || generation.mediaType !== 'video') {
-      return res.status(404).json({ error: 'Video file not found.' });
-    }
-    if (generation.storagePath) {
-      await streamStoredVideo(generation.storagePath, res);
-      return;
-    }
-    // Backward compatibility for older generations that were not yet copied
-    // into Firebase Storage.
-    if (!generation.providerVideoUri) return res.status(404).json({ error: 'Video file is no longer available.' });
-    const file = await downloadVideo(generation.providerVideoUri);
-    res.setHeader('Content-Type', file.contentType);
-    res.setHeader('Content-Length', file.body.length.toString());
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    return res.send(file.body);
-  } catch (err: any) {
-    return res.status(502).json({ error: err.message || 'Unable to retrieve video file.' });
-  }
-});
-
 // --- AUDIO GENERATION (TEXT TO SPEECH / MUSIC) ---
 
 app.post('/api/generate/audio', async (req, res) => {
@@ -422,14 +293,9 @@ app.delete('/api/generations/:id', async (req, res) => {
   try {
     const uid = getUserId(req);
     const id = req.params.id as string;
-    const generation = await db.getGeneration(id);
     const deleted = await db.deleteGeneration(id, uid);
     if (!deleted) {
       return res.status(404).json({ error: 'Generation not found or unauthorized' });
-    }
-    // Clean up Firebase Storage file for Veo videos.
-    if (generation?.storagePath && generation.mediaType === 'video') {
-      await deleteStoredVideo(generation.storagePath).catch(err => console.warn('Video storage cleanup failed:', err));
     }
     res.json({ success: true });
   } catch (err: any) {
@@ -450,41 +316,14 @@ app.patch('/api/generations/:id/project', async (req, res) => {
   }
 });
 
-// --- EXPLORE / COMMUNITY ---
+// --- EXPLORE / EPISODES FEED (living influencers) ---
+// The public feed is published episodes from all creators, newest first.
+// No likes on episodes — follow the character instead.
 
 app.get('/api/explore', async (req, res) => {
   try {
-    const items = await db.getPublicGenerations();
+    const items = await db.getPublishedEpisodes();
     res.json({ items });
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/explore/:id/like', async (req, res) => {
-  try {
-    const uid = getUserId(req);
-    if (uid === 'guest') {
-      return res.status(401).json({ error: 'Please sign in to like creations.' });
-    }
-    const id = req.params.id as string;
-    const result = await db.toggleLikeGeneration(id, uid);
-    res.json(result);
-  } catch (err: any) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post('/api/explore/:id/publish', async (req, res) => {
-  try {
-    const uid = getUserId(req);
-    if (uid === 'guest') {
-      return res.status(401).json({ error: 'Please sign in.' });
-    }
-    const id = req.params.id as string;
-    const { isPublic } = req.body;
-    const gen = await db.setGenerationPublic(id, uid, Boolean(isPublic));
-    res.json({ success: true, generation: gen });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -493,11 +332,11 @@ app.post('/api/explore/:id/publish', async (req, res) => {
 app.post('/api/report', async (req, res) => {
   try {
     const uid = getUserId(req);
-    const { generationId, reason } = req.body;
-    if (!generationId || !reason) {
-      return res.status(400).json({ error: 'generationId and reason are required.' });
+    const { generationId, episodeId, reason } = req.body;
+    if ((!generationId && !episodeId) || !reason) {
+      return res.status(400).json({ error: 'generationId or episodeId and reason are required.' });
     }
-    const report = await db.createReport(uid, generationId, reason);
+    const report = await db.createReport(uid, reason, { generationId, episodeId });
     res.json({ success: true, report });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -521,11 +360,11 @@ app.post('/api/projects', async (req, res) => {
   try {
     const uid = getUserId(req);
     if (uid === 'guest') return res.status(401).json({ error: 'Please sign in.' });
-    const { name, description, coverImage } = req.body;
+    const { name, description, coverImage, characterId } = req.body;
     if (!name || name.trim().length === 0) {
       return res.status(400).json({ error: 'Project name is required.' });
     }
-    const project = await db.createProject(uid, name.trim(), description || '', coverImage);
+    const project = await db.createProject(uid, name.trim(), description || '', coverImage, characterId);
     res.json({ project });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
@@ -539,6 +378,174 @@ app.delete('/api/projects/:id', async (req, res) => {
     const deleted = await db.deleteProject(id, uid);
     if (!deleted) return res.status(404).json({ error: 'Project not found or unauthorized' });
     res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- EPISODES (living influencers) ---
+
+app.post('/api/episodes', async (req, res) => {
+  try {
+    const uid = getUserId(req);
+    if (uid === 'guest') return res.status(401).json({ error: 'Please sign in.' });
+    const {
+      characterId, characterName, characterFile, title, script, niche, topic,
+      language, voiceGenerationId, voiceUrl, videoPrompts, videoStyle, motion,
+      seriesId, status
+    } = req.body || {};
+    if (!characterId || !title || !script) {
+      return res.status(400).json({ error: 'characterId, title and script are required.' });
+    }
+    const safety = checkContentSafety(script);
+    if (safety.status === 'blocked') {
+      return res.status(400).json({ error: `Episode blocked: ${safety.reason}`, moderation: safety });
+    }
+    const user = await db.getUser(uid);
+    const episodeId = `ep_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const episodeOrder = await db.getNextEpisodeOrder(characterId);
+    const now = new Date().toISOString();
+    const episode = {
+      episodeId,
+      uid,
+      authorName: user?.displayName || 'Creator',
+      characterId,
+      characterName: characterName || characterId,
+      characterFile: characterFile || '',
+      title: String(title).trim(),
+      script: String(script).trim(),
+      niche: niche || '',
+      topic: topic || '',
+      language: language || 'hinglish',
+      voiceGenerationId: voiceGenerationId || undefined,
+      voiceUrl: voiceUrl || undefined,
+      videoPrompts: Array.isArray(videoPrompts) ? videoPrompts : [],
+      videoStyle: videoStyle || 'talking',
+      motion: motion || 'zoom-in',
+      seriesId: seriesId || undefined,
+      episodeOrder,
+      status: status === 'published' ? 'published' as const : 'draft' as const,
+      createdAt: now,
+      updatedAt: now
+    };
+    await db.saveEpisode(episode);
+    res.json({ success: true, episode });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/episodes/mine', async (req, res) => {
+  try {
+    const uid = getUserId(req);
+    if (uid === 'guest') return res.status(401).json({ error: 'Please sign in.' });
+    const episodes = await db.getUserEpisodes(uid);
+    res.json({ episodes });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/episodes/feed', async (req, res) => {
+  try {
+    const episodes = await db.getPublishedEpisodes();
+    res.json({ episodes });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/episodes/character/:characterId', async (req, res) => {
+  try {
+    const episodes = await db.getCharacterEpisodes(req.params.characterId as string);
+    res.json({ episodes });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/episodes/:id/publish', async (req, res) => {
+  try {
+    const uid = getUserId(req);
+    if (uid === 'guest') return res.status(401).json({ error: 'Please sign in.' });
+    const episode = await db.updateEpisode(req.params.id as string, uid, { status: 'published' });
+    res.json({ success: true, episode });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/episodes/:id/series', async (req, res) => {
+  try {
+    const uid = getUserId(req);
+    if (uid === 'guest') return res.status(401).json({ error: 'Please sign in.' });
+    const { seriesId } = req.body || {};
+    const episode = await db.updateEpisode(req.params.id as string, uid, { seriesId: seriesId || undefined });
+    res.json({ success: true, episode });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/episodes/:id', async (req, res) => {
+  try {
+    const uid = getUserId(req);
+    const deleted = await db.deleteEpisode(req.params.id as string, uid);
+    if (!deleted) return res.status(404).json({ error: 'Episode not found or unauthorized' });
+    res.json({ success: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- FOLLOWS (living influencers) ---
+
+app.post('/api/follows/:characterId', async (req, res) => {
+  try {
+    const uid = getUserId(req);
+    if (uid === 'guest') return res.status(401).json({ error: 'Please sign in to follow.' });
+    const followed = await db.toggleFollow(uid, req.params.characterId as string);
+    res.json({ success: true, followed });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/follows', async (req, res) => {
+  try {
+    const uid = getUserId(req);
+    if (uid === 'guest') return res.status(401).json({ error: 'Please sign in.' });
+    const follows = await db.getUserFollows(uid);
+    const idsParam = String(req.query.ids || '');
+    const ids = idsParam.split(',').map(v => v.trim()).filter(Boolean);
+    const counts = ids.length ? await db.getFollowerCounts(ids) : {};
+    res.json({ follows, counts });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// --- EPISODE FAVORITES ---
+
+app.get('/api/episode-favorites', async (req, res) => {
+  try {
+    const uid = getUserId(req);
+    if (uid === 'guest') return res.status(401).json({ error: 'Please sign in.' });
+    const episodes = await db.getUserEpisodeFavorites(uid);
+    res.json({ episodes });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/episode-favorites', async (req, res) => {
+  try {
+    const uid = getUserId(req);
+    if (uid === 'guest') return res.status(401).json({ error: 'Please sign in.' });
+    const { episodeId } = req.body || {};
+    if (!episodeId) return res.status(400).json({ error: 'episodeId required.' });
+    const favorited = await db.toggleEpisodeFavorite(uid, episodeId);
+    res.json({ success: true, favorited });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

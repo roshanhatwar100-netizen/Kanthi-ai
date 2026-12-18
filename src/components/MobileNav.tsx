@@ -1,5 +1,5 @@
 import React from 'react';
-import { Wand2, Video, Mic, Compass, FolderKanban, History, User, Layers, Sparkles } from 'lucide-react';
+import { Compass, FolderKanban, History, User, Sparkles, Clapperboard } from 'lucide-react';
 import { TabType } from './Sidebar';
 
 interface MobileNavProps {
@@ -9,13 +9,11 @@ interface MobileNavProps {
 
 export const MobileNav: React.FC<MobileNavProps> = ({ currentTab, onSelectTab }) => {
   const tabs = [
-    { id: 'create' as TabType, label: 'Image', icon: Wand2 },
-    { id: 'video' as TabType, label: 'Video', icon: Video, highlight: true },
-    { id: 'audio' as TabType, label: 'Audio', icon: Mic },
-    { id: 'influencer' as TabType, label: 'AI Star', icon: Sparkles, highlight: true },
-    { id: 'dashboard' as TabType, label: 'Hub', icon: Layers },
-    { id: 'explore' as TabType, label: 'Explore', icon: Compass },
-    { id: 'projects' as TabType, label: 'Projects', icon: FolderKanban },
+    { id: 'dashboard' as TabType, label: 'Discover', icon: Compass },
+    { id: 'influencer' as TabType, label: 'Create', icon: Sparkles, highlight: true },
+    { id: 'explore' as TabType, label: 'Episodes', icon: Clapperboard },
+    { id: 'projects' as TabType, label: 'Series', icon: FolderKanban },
+    { id: 'history' as TabType, label: 'My Episodes', icon: History },
     { id: 'settings' as TabType, label: 'Profile', icon: User },
   ];
 

@@ -32,11 +32,35 @@ export interface GenerationDoc {
   likedBy?: string[];
   authorName?: string;
   projectId?: string;
-  // Veo long-video pipeline fields
-  providerOperationName?: string;
-  providerVideoUri?: string;
-  storagePath?: string;
-  storageUrl?: string;
+}
+
+export interface EpisodeDoc {
+  episodeId: string;
+  uid: string;
+  authorName?: string;
+  characterId: string;
+  characterName: string;
+  characterFile: string;
+  title: string;
+  script: string;
+  niche: string;
+  topic: string;
+  language: string;
+  voiceGenerationId?: string;
+  voiceUrl?: string;
+  videoPrompts: string[];
+  videoStyle: string;
+  motion: string;
+  seriesId?: string;
+  episodeOrder: number;
+  status: 'draft' | 'published';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FollowDoc {
+  characterId: string;
+  createdAt: string;
 }
 
 export interface ProjectDoc {
@@ -45,6 +69,8 @@ export interface ProjectDoc {
   name: string;
   description: string;
   coverImage?: string;
+  /** Optional: the living influencer this story arc (series) follows. */
+  characterId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -59,7 +85,10 @@ export interface FavoriteDoc {
 export interface ReportDoc {
   reportId: string;
   uid: string;
-  generationId: string;
+  /** Legacy generation report target (optional now — episodes use episodeId). */
+  generationId?: string;
+  /** Episode report target. */
+  episodeId?: string;
   reason: string;
   status: 'pending' | 'resolved' | 'dismissed';
   createdAt: string;
@@ -238,7 +267,7 @@ class DatabaseService {
 
   // --- Projects ---
 
-  async createProject(uid: string, name: string, description: string, coverImage?: string): Promise<ProjectDoc> {
+  async createProject(uid: string, name: string, description: string, coverImage?: string, characterId?: string): Promise<ProjectDoc> {
     const id = `proj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const project: ProjectDoc = {
       id,
@@ -246,6 +275,7 @@ class DatabaseService {
       name,
       description,
       coverImage,
+      characterId,
       createdAt: nowIso(),
       updatedAt: nowIso()
     };
@@ -268,7 +298,151 @@ class DatabaseService {
     if (!p || p.uid !== uid) return false;
     await this.ref(`projects/${projectId}`).remove();
     await this.ref(`userProjects/${uid}/${projectId}`).remove();
+    // Unassign episodes filed under this series (episodes themselves stay).
+    const eps = await this.getEpisodesBySeries(projectId);
+    await Promise.all(
+      eps.map(ep => this.ref(`episodes/${ep.episodeId}/seriesId`).remove())
+    );
     return true;
+  }
+
+  // --- Episodes (living influencers) ---
+
+  async saveEpisode(ep: EpisodeDoc): Promise<void> {
+    await this.setVal(`episodes/${ep.episodeId}`, ep);
+    await this.ref(`userEpisodes/${ep.uid}/${ep.episodeId}`).set(true);
+    await this.ref(`characterEpisodes/${ep.characterId}/${ep.episodeId}`).set(true);
+  }
+
+  async getEpisode(episodeId: string): Promise<EpisodeDoc | null> {
+    return this.getVal<EpisodeDoc>(`episodes/${episodeId}`);
+  }
+
+  async getUserEpisodes(uid: string): Promise<EpisodeDoc[]> {
+    const index = await this.getVal<Record<string, boolean>>(`userEpisodes/${uid}`);
+    const ids = Object.keys(index || {});
+    const docs = await Promise.all(ids.map(id => this.getEpisode(id)));
+    return docs
+      .filter((d): d is EpisodeDoc => d !== null)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  /** Published episodes for one character, in story order. */
+  async getCharacterEpisodes(characterId: string): Promise<EpisodeDoc[]> {
+    const index = await this.getVal<Record<string, boolean>>(`characterEpisodes/${characterId}`);
+    const ids = Object.keys(index || {});
+    const docs = await Promise.all(ids.map(id => this.getEpisode(id)));
+    return docs
+      .filter((d): d is EpisodeDoc => d !== null && d.status === 'published')
+      .sort((a, b) => a.episodeOrder - b.episodeOrder || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  }
+
+  /** Next story-order number for a new episode of this character. */
+  async getNextEpisodeOrder(characterId: string): Promise<number> {
+    const index = await this.getVal<Record<string, boolean>>(`characterEpisodes/${characterId}`);
+    const ids = Object.keys(index || {});
+    const docs = await Promise.all(ids.map(id => this.getEpisode(id)));
+    const orders = docs.filter((d): d is EpisodeDoc => d !== null).map(d => d.episodeOrder || 0);
+    return orders.length ? Math.max(...orders) + 1 : 1;
+  }
+
+  async getPublishedEpisodes(): Promise<EpisodeDoc[]> {
+    const all = await this.getVal<Record<string, EpisodeDoc>>('episodes');
+    return Object.values(all || {})
+      .filter(d => d.status === 'published')
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  async getEpisodesBySeries(seriesId: string): Promise<EpisodeDoc[]> {
+    const all = await this.getVal<Record<string, EpisodeDoc>>('episodes');
+    return Object.values(all || {})
+      .filter(d => d.seriesId === seriesId)
+      .sort((a, b) => a.episodeOrder - b.episodeOrder || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  }
+
+  async updateEpisode(episodeId: string, uid: string, updates: Partial<EpisodeDoc>): Promise<EpisodeDoc> {
+    const ep = await this.getEpisode(episodeId);
+    if (!ep) throw new Error('Episode not found');
+    if (ep.uid !== uid) {
+      const user = await this.getUser(uid);
+      if (user?.role !== 'admin') throw new Error('Unauthorized');
+    }
+    const updated: EpisodeDoc = { ...ep, ...updates, updatedAt: nowIso() };
+    await this.setVal(`episodes/${episodeId}`, updated);
+    return updated;
+  }
+
+  async deleteEpisode(episodeId: string, uid: string): Promise<boolean> {
+    const ep = await this.getEpisode(episodeId);
+    if (!ep) return false;
+    if (ep.uid !== uid) {
+      const user = await this.getUser(uid);
+      if (user?.role !== 'admin') return false;
+    }
+    await this.ref(`episodes/${episodeId}`).remove();
+    await this.ref(`userEpisodes/${ep.uid}/${episodeId}`).remove();
+    await this.ref(`characterEpisodes/${ep.characterId}/${episodeId}`).remove();
+    // Note: any episodeFavorites entries pointing at this episode become
+    // stale; getUserEpisodeFavorites filters them out (missing doc -> null).
+    return true;
+  }
+
+  // --- Follows (living influencers) ---
+
+  async toggleFollow(uid: string, characterId: string): Promise<boolean> {
+    const followRef = this.ref(`follows/${uid}/${characterId}`);
+    const snap = await followRef.get();
+    if (snap.exists()) {
+      await followRef.remove();
+      await this.ref(`characterFollowers/${characterId}/${uid}`).remove();
+      return false; // unfollowed
+    }
+    const follow: FollowDoc = { characterId, createdAt: nowIso() };
+    await followRef.set(follow);
+    await this.ref(`characterFollowers/${characterId}/${uid}`).set(true);
+    return true; // followed
+  }
+
+  async getUserFollows(uid: string): Promise<FollowDoc[]> {
+    const follows = await this.getVal<Record<string, FollowDoc>>(`follows/${uid}`);
+    return Object.values(follows || {}).sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  async getFollowerCounts(characterIds: string[]): Promise<Record<string, number>> {
+    const counts: Record<string, number> = {};
+    await Promise.all(
+      characterIds.map(async id => {
+        const followers = await this.getVal<Record<string, boolean>>(`characterFollowers/${id}`);
+        counts[id] = Object.keys(followers || {}).length;
+      })
+    );
+    return counts;
+  }
+
+  // --- Episode favorites ---
+
+  async toggleEpisodeFavorite(uid: string, episodeId: string): Promise<boolean> {
+    const favRef = this.ref(`episodeFavorites/${uid}/${episodeId}`);
+    const snap = await favRef.get();
+    if (snap.exists()) {
+      await favRef.remove();
+      return false; // un-favorited
+    }
+    const ep = await this.getEpisode(episodeId);
+    if (!ep) throw new Error('Episode not found');
+    await favRef.set({ createdAt: nowIso() });
+    return true; // favorited
+  }
+
+  async getUserEpisodeFavorites(uid: string): Promise<EpisodeDoc[]> {
+    const favs = await this.getVal<Record<string, { createdAt: string }>>(`episodeFavorites/${uid}`);
+    const ids = Object.keys(favs || {});
+    const docs = await Promise.all(ids.map(id => this.getEpisode(id)));
+    return docs
+      .filter((d): d is EpisodeDoc => d !== null)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
   // --- Favorites ---
@@ -295,12 +469,13 @@ class DatabaseService {
 
   // --- Reports ---
 
-  async createReport(uid: string, generationId: string, reason: string): Promise<ReportDoc> {
+  async createReport(uid: string, reason: string, target: { generationId?: string; episodeId?: string }): Promise<ReportDoc> {
     const reportId = `rep_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const report: ReportDoc = {
       reportId,
       uid,
-      generationId,
+      generationId: target.generationId,
+      episodeId: target.episodeId,
       reason,
       status: 'pending',
       createdAt: nowIso()
@@ -326,14 +501,16 @@ class DatabaseService {
   // --- Admin stats ---
 
   async getAdminStats() {
-    const [usersSnap, gensSnap, reportsSnap] = await Promise.all([
+    const [usersSnap, gensSnap, reportsSnap, epsSnap] = await Promise.all([
       this.ref('users').get(),
       this.ref('generations').get(),
-      this.ref('reports').get()
+      this.ref('reports').get(),
+      this.ref('episodes').get()
     ]);
 
     const allUsers = Object.values((usersSnap.val() || {}) as Record<string, UserDoc>);
     const allGenerations = Object.values((gensSnap.val() || {}) as Record<string, GenerationDoc>);
+    const allEpisodes = Object.values((epsSnap.val() || {}) as Record<string, EpisodeDoc>);
 
     const totalUsers = allUsers.length;
     const totalGenerations = allGenerations.length;
@@ -346,6 +523,8 @@ class DatabaseService {
       activeUsers: Math.max(1, Math.round(totalUsers * 0.8)),
       totalGenerations,
       failedGenerations,
+      totalEpisodes: allEpisodes.length,
+      publishedEpisodes: allEpisodes.filter(e => e.status === 'published').length,
       reportsCount: Object.values(reportsVal).filter(r => r.status === 'pending').length
     };
   }

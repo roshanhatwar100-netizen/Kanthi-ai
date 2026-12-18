@@ -3,262 +3,182 @@ import React, { useState, useEffect } from 'react';
 import {
   History,
   Search,
-  Filter,
-  Download,
-  Heart,
+  Play,
   Trash2,
-  Maximize2,
-  Calendar,
-  Sparkles,
-  ExternalLink
+  Eye,
+  Clapperboard
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { Generation } from '../types';
+import { Episode } from '../types';
 
 interface HistoryViewProps {
   notify: (type: 'success' | 'error' | 'info', message: string, title?: string) => void;
-  onSelectPrompt?: (prompt: string) => void;
 }
 
-export const HistoryView: React.FC<HistoryViewProps> = ({ notify, onSelectPrompt }) => {
+export const HistoryView: React.FC<HistoryViewProps> = ({ notify }) => {
   const { user } = useAuth();
-  const [generations, setGenerations] = useState<Generation[]>([]);
+  const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedModel, setSelectedModel] = useState<string>('all');
-  const [selectedGeneration, setSelectedGeneration] = useState<Generation | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const fetchGenerations = async () => {
-    if (!user) return;
+  const fetchEpisodes = async () => {
     try {
-      setLoading(true);
-      const res = await apiFetch('/api/user/generations', {
-        headers: {}
-      });
+      const res = await apiFetch('/api/episodes/mine');
       const data = await res.json();
-      if (data.generations) {
-        setGenerations(data.generations);
-      }
-    } catch (err) {
-      notify('error', 'Failed to load generation history');
+      if (data.episodes) setEpisodes(data.episodes);
+    } catch (e) {
+      notify('error', 'Failed to load your episodes');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchGenerations();
+    if (user) fetchEpisodes();
   }, [user]);
 
-  const handleDelete = async (generationId: string) => {
-    if (!user) return;
-    if (!confirm('Are you sure you want to delete this generation?')) return;
+  const handleDelete = async (id: string) => {
+    if (!confirm('Are you sure you want to delete this episode?')) return;
     try {
-      const res = await apiFetch(`/api/generations/${generationId}`, {
-        method: 'DELETE',
-        headers: {}
+      const res = await apiFetch(`/api/episodes/${id}`, {
+        method: 'DELETE'
       });
       if (res.ok) {
-        setGenerations(prev => prev.filter(g => g.generationId !== generationId));
-        if (selectedGeneration?.generationId === generationId) {
-          setSelectedGeneration(null);
-        }
-        notify('success', 'Generation removed from history');
+        setEpisodes(prev => prev.filter(e => e.episodeId !== id));
+        notify('success', 'Episode deleted');
+      } else {
+        notify('error', 'Could not delete episode');
       }
     } catch (e) {
-      notify('error', 'Failed to delete generation');
+      notify('error', 'Failed to delete episode');
     }
   };
 
-  const handleToggleFavorite = async (generationId: string) => {
-    if (!user) return;
+  const handlePublish = async (id: string) => {
     try {
-      const res = await apiFetch('/api/favorites', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ generationId })
-      });
-      const data = await res.json();
-      notify('success', data.favorited ? 'Saved to Favorites' : 'Removed from Favorites');
+      const res = await apiFetch(`/api/episodes/${id}/publish`, { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        setEpisodes(prev => prev.map(e => (e.episodeId === id ? data.episode : e)));
+        notify('success', 'Episode published to the Episodes feed');
+      } else {
+        notify('error', 'Could not publish episode');
+      }
     } catch (e) {
-      notify('error', 'Failed to update favorite');
+      notify('error', 'Failed to publish episode');
     }
   };
 
-  const filtered = generations.filter(g => {
-    const matchesSearch =
-      g.prompt.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      g.model.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesModel = selectedModel === 'all' || g.model.includes(selectedModel);
-    return matchesSearch && matchesModel;
-  });
+  const filtered = episodes.filter(
+    e =>
+      e.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      e.characterName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      e.script.toLowerCase().includes(searchQuery.toLowerCase())
+  );
 
   return (
     <div className="p-4 md:p-8 max-w-7xl mx-auto space-y-6">
-      {/* Header & Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#1C202C] pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <History className="w-6 h-6 text-purple-400" />
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-display">
-              Generation History
-            </h1>
-          </div>
-          <p className="text-xs sm:text-sm text-gray-400 mt-1">
-            Review and download all your past created visuals ({generations.length} total)
-          </p>
+      {/* Header */}
+      <div className="border-b border-[#1C202C] pb-5">
+        <div className="flex items-center gap-2">
+          <History className="w-6 h-6 text-purple-400" />
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white font-display">
+            My Episodes
+          </h1>
         </div>
-
-        {/* Search & Filter Bar */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchTerm}
-              onChange={e => setSearchTerm(e.target.value)}
-              placeholder="Search prompts..."
-              className="pl-9 pr-4 py-2 bg-[#10131C] text-xs text-white rounded-xl border border-[#1F2536] focus:outline-none focus:border-purple-500 w-48 sm:w-60"
-            />
-          </div>
-
-          <select
-            value={selectedModel}
-            onChange={e => setSelectedModel(e.target.value)}
-            className="px-3 py-2 bg-[#10131C] text-xs text-gray-300 rounded-xl border border-[#1F2536] focus:outline-none focus:border-purple-500"
-          >
-            <option value="all">All Models</option>
-            <option value="gemini-3.1">Gemini 3.1</option>
-            <option value="imagen">Imagen 3</option>
-            <option value="gemini-2.5">Gemini 2.5</option>
-          </select>
-        </div>
+        <p className="text-xs sm:text-sm text-gray-400 mt-1">
+          Your episode drafts and published episodes — create, publish, and manage your characters' stories
+        </p>
       </div>
 
-      {/* Grid or Empty State */}
+      {/* Search Bar */}
+      <div className="relative">
+        <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 w-4 h-4 text-gray-500 pointer-events-none" />
+        <input
+          value={searchQuery}
+          onChange={e => setSearchQuery(e.target.value)}
+          placeholder="Search episodes by title, character, or script..."
+          className="w-full bg-[#0D0F16] text-sm text-white rounded-xl pl-10 pr-4 py-3 border border-[#1F2536] focus:outline-none focus:border-purple-500 transition-colors"
+        />
+      </div>
+
       {loading ? (
         <div className="py-20 text-center text-gray-400 space-y-3">
-          <Sparkles className="w-8 h-8 text-purple-400 animate-spin mx-auto" />
-          <div className="text-sm">Loading your creative catalog...</div>
+          <History className="w-8 h-8 text-purple-400 animate-spin mx-auto" />
+          <div className="text-sm">Loading your episodes...</div>
         </div>
       ) : filtered.length === 0 ? (
         <div className="py-20 text-center rounded-2xl bg-[#0D0F16] border border-[#181C26] p-8 space-y-3">
-          <History className="w-10 h-10 text-gray-600 mx-auto" />
-          <div className="text-base font-semibold text-gray-300">No generations found</div>
+          <Clapperboard className="w-10 h-10 text-gray-600 mx-auto" />
+          <div className="text-base font-semibold text-gray-300">No Episodes Yet</div>
           <p className="text-xs text-gray-500 max-w-sm mx-auto">
-            {searchTerm
-              ? 'No matching creations found for your search query.'
-              : 'Start in the Create Studio to generate your first visual masterpiece!'}
+            Create your first episode in the Create studio — pick a character, write their script, and save it here.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {filtered.map(gen => (
+        <div className="space-y-3">
+          {filtered.map(ep => (
             <div
-              key={gen.generationId}
-              className="group relative rounded-2xl overflow-hidden bg-[#10131C] border border-[#1F2536] hover:border-purple-500/50 transition-all hover:shadow-xl flex flex-col justify-between"
+              key={ep.episodeId}
+              className="rounded-2xl bg-[#10131C] border border-[#1F2536] p-3 sm:p-4 flex gap-4 hover:border-purple-500/40 transition-all"
             >
-              <div
-                className="relative aspect-square overflow-hidden cursor-pointer bg-black"
-                onClick={() => setSelectedGeneration(gen)}
-              >
-                <img
-                  src={gen.imageUrl}
-                  alt={gen.prompt}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                />
-
-                <div className="absolute top-2 right-2 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button
-                    onClick={e => {
-                      e.stopPropagation();
-                      handleToggleFavorite(gen.generationId);
-                    }}
-                    className="p-1.5 rounded-lg bg-black/60 hover:bg-black/90 text-white backdrop-blur"
+              <img
+                src={ep.characterFile}
+                alt={ep.characterName}
+                className="w-16 h-20 sm:w-20 sm:h-24 rounded-xl object-cover shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-white">{ep.title}</h3>
+                  <span
+                    className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                      ep.status === 'published'
+                        ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                        : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                    }`}
                   >
-                    <Heart className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    onClick={e => {
-                      e.stopPropagation();
-                      handleDelete(gen.generationId);
-                    }}
-                    className="p-1.5 rounded-lg bg-black/60 hover:bg-rose-600 text-white backdrop-blur"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                    {ep.status}
+                  </span>
+                  <span className="text-[11px] text-purple-300">
+                    {ep.characterName} · Episode {ep.episodeOrder}
+                  </span>
                 </div>
-
-                <div className="absolute bottom-2 left-2 bg-black/70 backdrop-blur px-2 py-0.5 rounded text-[10px] font-mono text-purple-300">
-                  {gen.resolution} • {gen.aspectRatio}
+                <p className="text-xs text-gray-400 line-clamp-2 mt-1">{ep.script}</p>
+                <div className="flex items-center gap-3 mt-2 text-[11px] text-gray-500">
+                  <span>{new Date(ep.createdAt).toLocaleDateString()}</span>
+                  <span>{ep.niche}</span>
+                  {ep.voiceUrl && (
+                    <span className="flex items-center gap-1 text-cyan-300">
+                      <Play className="w-3 h-3" /> voice
+                    </span>
+                  )}
                 </div>
+                {ep.voiceUrl && (
+                  <audio controls src={ep.voiceUrl} className="w-full max-w-sm mt-2 h-8" />
+                )}
               </div>
-
-              <div className="p-3 text-left space-y-2">
-                <p className="text-xs text-gray-300 line-clamp-2 leading-relaxed font-sans">
-                  {gen.prompt}
-                </p>
-                <div className="flex items-center justify-between text-[10px] text-gray-500 pt-1 border-t border-white/5">
-                  <span>{new Date(gen.createdAt).toLocaleDateString()}</span>
-                </div>
+              <div className="flex flex-col gap-2 shrink-0">
+                {ep.status === 'draft' ? (
+                  <button
+                    onClick={() => handlePublish(ep.episodeId)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold transition-colors"
+                  >
+                    <Eye className="w-3.5 h-3.5" /> Publish
+                  </button>
+                ) : (
+                  <span className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-300">
+                    <Eye className="w-3.5 h-3.5" /> Live
+                  </span>
+                )}
+                <button
+                  onClick={() => handleDelete(ep.episodeId)}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#181D2C] hover:bg-rose-600/20 text-rose-300 text-xs font-bold transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete
+                </button>
               </div>
             </div>
           ))}
-        </div>
-      )}
-
-      {/* Detail Lightbox Modal */}
-      {selectedGeneration && (
-        <div
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4"
-          onClick={() => setSelectedGeneration(null)}
-        >
-          <div
-            className="max-w-3xl w-full bg-[#10131C] border border-[#23293D] rounded-3xl overflow-hidden shadow-2xl"
-            onClick={e => e.stopPropagation()}
-          >
-            <div className="max-h-[60vh] bg-black flex items-center justify-center overflow-hidden">
-              <img
-                src={selectedGeneration.imageUrl}
-                alt={selectedGeneration.prompt}
-                className="max-h-[60vh] w-auto object-contain"
-              />
-            </div>
-
-            <div className="p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-mono text-purple-400">
-                  {selectedGeneration.model} • {selectedGeneration.resolution} • {selectedGeneration.aspectRatio}
-                </span>
-
-                <div className="flex items-center gap-2">
-                  <a
-                    href={selectedGeneration.imageUrl}
-                    download={`kanthi_${selectedGeneration.generationId}.jpg`}
-                    className="px-3.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download</span>
-                  </a>
-                  <button
-                    onClick={() => handleDelete(selectedGeneration.generationId)}
-                    className="p-2 rounded-xl bg-rose-500/20 text-rose-300 hover:bg-rose-500/30"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <div className="text-[11px] uppercase font-bold text-gray-400 mb-1">Prompt:</div>
-                <p className="text-xs text-gray-200 leading-relaxed bg-[#0B0D14] p-3 rounded-xl border border-white/5">
-                  {selectedGeneration.prompt}
-                </p>
-              </div>
-            </div>
-          </div>
         </div>
       )}
     </div>

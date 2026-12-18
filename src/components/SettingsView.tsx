@@ -43,7 +43,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ notify }) => {
           Account & Preferences
         </h1>
         <p className="text-xs sm:text-sm text-gray-400 mt-1">
-          Manage your creative profile and connected services
+          Manage your influencer profile and connected services
         </p>
       </div>
 
@@ -90,7 +90,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ notify }) => {
             {user?.role || 'user'}
           </div>
           <span className="text-[11px] text-purple-400 block pt-1">
-            {user?.role === 'admin' ? 'Full platform administration & Unlimited Studio' : 'Standard creator account'}
+            {user?.role === 'admin' ? 'Full platform administration' : 'Free creator account — all features included'}
           </span>
         </div>
 

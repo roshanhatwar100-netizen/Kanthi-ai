@@ -37,8 +37,49 @@ export interface Project {
   name: string;
   description: string;
   coverImage?: string;
+  /** Optional: the living influencer this story arc follows. */
+  characterId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type EpisodeStatus = 'draft' | 'published';
+
+/**
+ * One episode in a living influencer's continuing story.
+ * The episode video itself is NOT stored: it is re-rendered in the browser
+ * from the character portrait + motion preset (see src/lib/animator.ts), so
+ * the record keeps the motion/style needed to rebuild it, plus the voice
+ * generation it was voiced with (the audio generation is stored server-side
+ * as a Generation doc and its mediaUrl is kept here).
+ */
+export interface Episode {
+  episodeId: string;
+  uid: string;
+  authorName?: string;
+  characterId: string;
+  characterName: string;
+  characterFile: string;
+  title: string;
+  script: string;
+  niche: string;
+  topic: string;
+  language: string;
+  voiceGenerationId?: string;
+  voiceUrl?: string;
+  videoPrompts: string[];
+  videoStyle: string;
+  motion: string;
+  seriesId?: string;
+  episodeOrder: number;
+  status: EpisodeStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FollowInfo {
+  characterId: string;
+  createdAt: string;
 }
 
 export interface ModelConfig {
